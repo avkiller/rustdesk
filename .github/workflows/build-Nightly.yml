@@ -9,9 +9,9 @@ on:
     inputs:
       version:
         type: string
-        description: 'release tags(Default:1.5.1)'
+        description: 'release tags(Default:1.5.3)'
         required: true
-        default: '1.5.1'
+        default: '1.5.3'
       skip-publish:
         description: '跳过自动发布（稍后手动执行）'
         type: boolean

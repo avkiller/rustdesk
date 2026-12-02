@@ -20,6 +20,10 @@ jobs:
       contents: write
       actions: read
     steps:
+      - name: Checkout source code
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
       - name: Resolve run_id
         id: resolve
         env:

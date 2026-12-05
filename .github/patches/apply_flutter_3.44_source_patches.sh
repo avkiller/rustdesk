@@ -14,9 +14,9 @@
 # (https://github.com/rustdesk/rustdesk/issues/17143). DialogTextField keeps 3.24's desktop
 # behavior; 3.24 has no selectAllOnFocus parameter, hence the patch.
 #
-# Used by BOTH arm64 builds (flutter-build.yml) and their shared bridge artifact (bridge.yml) so
-# they share an identical 3.44 source state -- the generated *.freezed.dart must compile against
-# the same Flutter/freezed version the arm64 builds resolve.
+# Used by the arm64 builds and the Linux riscv64 build (flutter-build.yml) and their shared bridge
+# artifact (bridge.yml) so they share an identical 3.44 source state -- the generated
+# *.freezed.dart must compile against the same Flutter/freezed version those builds resolve.
 #
 # Remove this script (and commit the changes) once upstream bumps Flutter across the board.
 #
@@ -29,15 +29,16 @@
 # resolve differently under Flutter 3.44 with the bumps below: mostly packages the Flutter SDK
 # pins, plus the bumped ones. Every other package keeps following the committed lock, and a
 # change there that the diff no longer fits fails here or at `flutter pub get --enforce-lockfile`
-# instead of resolving live. Moving FLUTTER_WINDOWS_ARM_VERSION, FLUTTER_MACOS_ARM_VERSION or the
-# 3.44 bridge to a release whose SDK pins differ needs a new diff. To regenerate it, with that
-# Flutter on PATH: make the two pubspec.yaml bumps below by hand, run `flutter pub get` in
-# flutter/, and save `git diff flutter/pubspec.lock` to that file.
+# instead of resolving live. Moving FLUTTER_WINDOWS_ARM_VERSION, FLUTTER_MACOS_ARM_VERSION,
+# FLUTTER_RISCV64_VERSION or the 3.44 bridge to a release whose SDK pins differ needs a new diff.
+# To regenerate it, with that Flutter on PATH: make the two pubspec.yaml bumps below by hand, run
+# `flutter pub get` in flutter/, and save `git diff flutter/pubspec.lock` to that file.
 set -euo pipefail
 
 readonly NO_MATCHES=0
 readonly SINGLE_MATCH=1
 readonly THEME_MATCHES=2
+readonly CONNECTION_PAGE=flutter/lib/desktop/pages/connection_page.dart
 
 has_exact_count() {
   local -r expected_count="$1"
@@ -93,6 +94,10 @@ validate_patch_inputs() {
     echo "Flutter 3.44 source patch input is missing or unreadable: flutter/lib/common/widgets/dialog.dart" >&2
     return 1
   fi
+  if [[ ! -f "$CONNECTION_PAGE" || ! -r "$CONNECTION_PAGE" ]]; then
+    echo "Flutter 3.44 source patch input is missing or unreadable: $CONNECTION_PAGE" >&2
+    return 1
+  fi
 }
 
 # The lock diff reverses only once applied, so a restored pubspec.lock is not taken as patched.
@@ -118,7 +123,8 @@ is_complete_patch_state() {
       'scrollbarTheme: scrollbarThemeDark,' 'backgroundColor: Color(0xFF18191E),' \
       flutter/lib/common.dart &&
     has_exact_count "$SINGLE_MATCH" 'selectAllOnFocus: isDesktop ? false : null,' \
-      flutter/lib/common/widgets/dialog.dart
+      flutter/lib/common/widgets/dialog.dart &&
+    has_exact_count "$SINGLE_MATCH" 'selectAllOnFocus: isDesktop ? false : null,' "$CONNECTION_PAGE"
 }
 
 is_unpatched_state() {
@@ -134,7 +140,9 @@ is_unpatched_state() {
     has_exact_count "$NO_MATCHES" 'google_fonts: ^8.1.0' flutter/pubspec.yaml &&
     has_exact_count "$SINGLE_MATCH" 'inputFormatters: inputFormatters,' \
       flutter/lib/common/widgets/dialog.dart &&
-    has_exact_count "$NO_MATCHES" 'selectAllOnFocus' flutter/lib/common/widgets/dialog.dart
+    has_exact_count "$NO_MATCHES" 'selectAllOnFocus' flutter/lib/common/widgets/dialog.dart &&
+    has_exact_count "$SINGLE_MATCH" 'controller: fieldTextEditingController,' "$CONNECTION_PAGE" &&
+    has_exact_count "$NO_MATCHES" 'selectAllOnFocus' "$CONNECTION_PAGE"
 }
 
 if ! validate_patch_inputs; then
@@ -144,7 +152,7 @@ fi
 if is_complete_patch_state && has_lock_patch; then
   echo "Flutter 3.44 source patches already applied."
   git --no-pager diff -- flutter/lib/common.dart flutter/pubspec.yaml \
-    flutter/lib/common/widgets/dialog.dart
+    flutter/lib/common/widgets/dialog.dart "$CONNECTION_PAGE"
   exit 0
 fi
 
@@ -170,6 +178,10 @@ sed -i 's/google_fonts: \^6.2.1/google_fonts: ^8.1.0/' flutter/pubspec.yaml
 # DialogTextField keeps the caret when a desktop field regains focus (see the header):
 sed -i 's/inputFormatters: inputFormatters,/inputFormatters: inputFormatters,\
                 selectAllOnFocus: isDesktop ? false : null,/' flutter/lib/common/widgets/dialog.dart
+# Refreshing suggestions rewrites the remote ID and invalidates its selection.
+# Flutter 3.44 then applies the focus selection policy even while the field stays focused.
+sed -i 's/controller: fieldTextEditingController,/controller: fieldTextEditingController,\
+                          selectAllOnFocus: isDesktop ? false : null,/' "$CONNECTION_PAGE"
 
 # Fail loudly if any expected substitution did not produce the complete state.
 if ! is_complete_patch_state; then
@@ -178,4 +190,4 @@ if ! is_complete_patch_state; then
 fi
 
 git --no-pager diff -- flutter/lib/common.dart flutter/pubspec.yaml \
-  flutter/lib/common/widgets/dialog.dart
+  flutter/lib/common/widgets/dialog.dart "$CONNECTION_PAGE"
